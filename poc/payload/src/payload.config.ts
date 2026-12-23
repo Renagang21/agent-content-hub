@@ -6,11 +6,15 @@ import { fileURLToPath } from 'url'
 import { Users } from './collections/Users'
 import { Providers } from './collections/Providers'
 import { Resources } from './collections/Resources'
+import { registrationEndpoint } from './lib/registration'
+import { discoveryEndpoints } from './lib/discovery-endpoints'
+import { discoveryMcpPlugin } from './mcp/discovery'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
 
 export default buildConfig({
+  telemetry: false,
   admin: {
     user: Users.slug,
     importMap: {
@@ -27,5 +31,6 @@ export default buildConfig({
       connectionString: process.env.DATABASE_URL || '',
     },
   }),
-  plugins: [],
+  endpoints: [registrationEndpoint, ...discoveryEndpoints],
+  plugins: [discoveryMcpPlugin],
 })

@@ -1,11 +1,11 @@
 import { APIError, type CollectionConfig } from 'payload'
-import { isOperator, ownResource, providerId, resourceRead } from './access'
+import { approvedProvider, isOperator, ownResource, providerId, resourceRead } from './access'
 
 export const Resources: CollectionConfig = {
   slug: 'resources',
   admin: { useAsTitle: 'title' },
   access: {
-    create: ({ req }) => isOperator(req.user) || Boolean(providerId(req.user)),
+    create: approvedProvider,
     read: resourceRead,
     update: ownResource,
     delete: ownResource,

@@ -1,12 +1,12 @@
 import type { CollectionConfig } from 'payload'
-import { isOperator, operatorOnly, operatorField, ownAccount } from './access'
+import { actor, isOperator, operatorOnly, operatorField, ownAccount } from './access'
 
 export const Users: CollectionConfig = {
   slug: 'users',
   admin: { useAsTitle: 'email' },
   auth: true,
   access: {
-    admin: ({ req }) => Boolean(req.user && (isOperator(req.user) || req.user.role === 'provider')),
+    admin: ({ req }) => Boolean(req.user && (isOperator(req.user) || actor(req.user)?.role === 'provider')),
     create: operatorOnly,
     read: ownAccount,
     update: ownAccount,

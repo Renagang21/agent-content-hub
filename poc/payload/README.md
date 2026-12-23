@@ -39,23 +39,47 @@ test ports, set ACH_POC_PORT and ACH_WEB_PORT.
    creates an operator only when the user table is empty; never expose a fresh
    uninitialized instance publicly.
 4. Run `npm run dev -- --hostname 127.0.0.1 --port 3013`, open
-   http://localhost:3013/admin. The operator provisions the test provider/member
-   account. The public homepage and /api/providers, /api/resources work anonymously.
+   http://localhost:3013/admin. The operator can approve applications submitted at /register, manage organizations
+   and provision additional accounts manually. Public search works without login.
+   The dedicated discovery API is described below.
 5. Stop the server, then `docker compose stop postgres` when done. Do not use
    volume deletion commands on existing data.
 
-## Scope and status
+## Stage 2 — business onboarding and discovery
 
-- Payload/Next and built-in authentication/admin, Provider/User/Resource collections.
-- Provider employee and separate operator accounts; no consumer or AI agent accounts.
-- Provider-scoped authorization added using built-in Payload Access callbacks,
-  not yet the official multi-tenant plugin. The production onboarding/approval
-  UI and provider staff invitation are not implemented.
-- Public resources are limited to published metadata of approved providers.
-  Original content remains with the provider. No paid asset copying or delivery.
-- No separate active production API, real MCP connector, indexing, app review,
-  external provider onboarding, payment, final production schema migration, or public deployment.
-- Docker Compose is a prepared local recipe; Docker was not available in the
-  ChatGPT environment, so native PostgreSQL was tested instead.
-- Test fixtures are fictitious and the temporary database is discarded. Do not commit .env.
-- License and vulnerability review of all resolved packages remains required before shipping.
+- Visit `/register` as a content business. A valid request creates a pending business
+  and provider account in one transaction. Duplicate registration cannot leave an
+  orphan business. The operator approves the business in Payload Admin. Pending and
+  disabled businesses cannot create, update or delete resources.
+- Sign in at `/admin`. An approved provider can register, edit, publish and withdraw
+  its own resource metadata only. Generic consumers do not need accounts.
+- Public homepage keyword search and stable JSON DTO endpoints:
+  - `GET /api/discovery/providers?q=...&category=news&page=1&limit=20`
+  - `GET /api/discovery/provider?id=...`
+  - `GET /api/discovery/resources?q=...&providerId=...&type=article&language=ko&accessCondition=free`
+  - `GET /api/discovery/resource?id=...`
+- Official Payload MCP plugin at `POST /api/mcp`, using Streamable HTTP and a
+  technical Bearer key provisioned/revoked only by the operator. Keys are not
+  external AI user accounts. In Admin, create a key record bound to the operator,
+  then use Payload's API-key controls to set a securely generated random secret.
+  The smoke test generates an explicit random secret using the Local API.
+  Four custom tools: search_providers, get_provider, search_resources, get_resource.
+  No generic collection CRUD or experimental capabilities. All tools call the same
+  anonymous public-only discovery service, even when the key belongs to an operator.
+- Telemetry is disabled for Payload and Next.js in the isolated smoke test.
+- Resource metadata links to the original source and describes access conditions;
+  the service does not fetch original content or grant a content license.
+
+## Verification and limitations
+
+See [Stage 2 validation](docs/VALIDATION-STAGE2-2026-12-23.md). This is still a
+local proof of concept; do not expose or deploy it publicly. Provider scoping uses
+Payload Access callbacks instead of adding a second tenancy model. Self-registration
+does not yet verify email, prove website ownership, rate-limit requests or invite
+staff. The admin interface is stock Payload; key creation/revocation was verified
+through the Local API, not by clicking admin controls. Public web search shows the
+first 20 results per type; JSON/MCP support bounded pagination. The test uses
+fictitious data and an isolated native PostgreSQL cluster; Windows Docker Desktop,
+the production build and migrations, and external AI-platform connection are not
+verified. Security review and resolution of the plugin's vulnerable Zod dependency
+are deployment blockers. No O4O data or containers are used. Never commit .env or keys.

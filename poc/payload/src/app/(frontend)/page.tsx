@@ -1,22 +1,24 @@
 import Link from 'next/link'
 import { getPayload } from 'payload'
 import config from '@/payload.config'
+import { searchProviders, searchResources } from '@/lib/discovery'
 
 export const dynamic = 'force-dynamic'
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: {searchParams:Promise<{q?:string|string[]}>}) {
   const payload = await getPayload({ config })
-  const providers = await payload.find({ collection: 'providers', overrideAccess: false, depth: 0, limit: 20 })
-  const resources = await payload.find({ collection: 'resources', overrideAccess: false, depth: 0, limit: 20 })
-  return (
-    <main style={{maxWidth: 920, margin: '3rem auto', padding: '1rem', fontFamily: 'system-ui'}}>
-      <h1>콘텐츠 리소스 연결 플랫폼</h1>
-      <p>공개 사업자 및 콘텐츠 목록 (설치 검증용)</p>
-      <Link href="/admin">콘텐츠 사업자·운영자 로그인</Link>
-      <h2>콘텐츠 사업자</h2>
-      {providers.docs.map(p => <section key={p.id}><h3>{p.name}</h3><p>{p.description}</p><a href={/^https?:\/\//.test(p.officialUrl) ? p.officialUrl : '#'}>공식 사이트</a></section>)}
-      <h2>콘텐츠 리소스</h2>
-      {resources.docs.map(r => <section key={r.id}><h3>{r.title}</h3><p>{r.description} · {r.accessCondition}</p><a href={r.sourceUrl}>원본 자료</a></section>)}
-    </main>
-  )
+  const raw = (await searchParams).q
+  const q = typeof raw === 'string' ? raw.slice(0,150).trim() : ''
+  const [providers,resources] = await Promise.all([searchProviders(payload,{q}),searchResources(payload,{q})])
+  return <main className="container">
+    <nav><Link href="/">Agent Content Hub</Link><div><Link href="/register">사업자 가입</Link><Link href="/admin">로그인</Link></div></nav>
+    <header><h1>콘텐츠와 정보 제공자를 찾아보세요</h1><p>공개된 콘텐츠의 원본 출처와 이용 조건을 확인할 수 있습니다.</p></header>
+    <form className="search"><input type="search" name="q" aria-label="검색어" placeholder="사업자명, 콘텐츠 제목, 설명" defaultValue={q}/><button>검색</button></form>
+    <h2>콘텐츠 사업자 ({providers.total})</h2>
+    {!providers.items.length && <p>해당 사업자가 없습니다.</p>}
+    {providers.items.map(p => <section key={p.id}><h3>{p.name}</h3><p>{p.description}</p><a href={p.officialUrl}>공식 사이트</a></section>)}
+    <h2>콘텐츠 리소스 ({resources.total})</h2>
+    {!resources.items.length && <p>해당 콘텐츠가 없습니다.</p>}
+    {resources.items.map(r => <section key={r.id}><h3>{r.title}</h3><p>{r.description}</p><p>{r.provider.name} · {r.accessCondition}</p><a href={r.sourceUrl}>원본 자료</a></section>)}
+  </main>
 }
