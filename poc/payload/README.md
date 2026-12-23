@@ -133,5 +133,9 @@ does not yet verify email, prove website ownership, rate-limit requests or invit
 staff. The admin interface is stock Payload; key issuance via the authenticated HTTP endpoint and revocation via Local API were tested. The admin key workflow is not yet verified visually. Public web search shows the
 first 20 results per type; JSON/MCP support bounded pagination. The test uses
 fictitious data and an isolated native PostgreSQL cluster; Windows Docker Desktop,
-production database migrations, live deployment and external AI-platform
-connection are not verified. The isolated production build compiled successfully. The plugin-related high advisories were resolved by removal and SDK migration. Existing moderate esbuild/drizzle-kit advisories, remaining security review and production deployment checks are still pending. No O4O data or containers are used. Never commit .env or keys.
+live deployment and external AI-platform connection are not verified. The
+isolated production build and initial migration against a new test database
+passed, including 75 production-mode checks. The plugin-related high advisories were resolved by removal and SDK migration. Existing moderate esbuild/drizzle-kit advisories, remaining security review and production deployment checks are still pending. No O4O data or containers are used. Never commit .env or keys.
+
+For the separately configured, access-restricted pilot deployment, see
+[SourceZio pilot deployment](docs/SOURCEZIO-PILOT-DEPLOYMENT.md).

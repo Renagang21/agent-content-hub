@@ -1,0 +1,10 @@
+.git
+.next
+node_modules
+.env*
+*.pem
+*.tsbuildinfo
+coverage
+test-results
+.poc-db
+media
