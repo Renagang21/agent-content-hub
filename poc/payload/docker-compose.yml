@@ -1,0 +1,20 @@
+# Dedicated development database; does not reuse O4O containers.
+name: agent-content-hub-poc
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ach_poc
+      POSTGRES_USER: ach
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - '127.0.0.1:55433:5432'
+    volumes:
+      - ach_poc_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ach -d ach_poc']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  ach_poc_data:
