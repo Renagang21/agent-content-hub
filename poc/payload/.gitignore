@@ -50,3 +50,6 @@ node_modules/
 /playwright/.cache/
 
 /.poc-db/
+
+# Local pilot deployment secret values
+.env.deploy

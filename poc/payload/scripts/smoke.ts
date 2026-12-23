@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer, request, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createHmac, randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -8,6 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
 
+const production = process.argv.includes('--production')
+if (production) Object.assign(process.env, {NODE_ENV:'production'})
 const dir = await mkdtemp(join(tmpdir(), 'ach-poc-pg-'))
 const password = randomBytes(24).toString('hex')
 const port = Number(process.env.ACH_POC_PORT || 55433)
@@ -20,8 +24,14 @@ const db = new EmbeddedPostgres({
 let payload: Awaited<ReturnType<typeof import('payload')['getPayload']>> | undefined
 let started = false
 let web: ChildProcess | undefined
+let proxy: Server | undefined
 let checks = 0
 function pass(label: string) { checks++; console.log('PASS', label) }
+async function runChild(args: string[], extraEnv: Record<string,string> = {}) {
+  const child = spawn(process.execPath, args, { stdio:['ignore','inherit','inherit'], env:{...process.env,...extraEnv} })
+  const [code] = await once(child, 'exit')
+  assert.equal(code, 0, `Child process failed: ${args.join(' ')}`)
+}
 async function rejects(label: string, fn: () => Promise<unknown>) {
   await assert.rejects(fn)
   pass(label)
@@ -41,14 +51,25 @@ try {
   process.env.PAYLOAD_SECRET = randomBytes(32).toString('hex')
   process.env.NEXT_TELEMETRY_DISABLED = '1'
   process.env.SOURCEZIO_ENABLE_RSS_FETCH = 'false'
-  // Use the command-line NODE_ENV=development for POC schema sync.
+  if (production) {
+    // All child processes inherit the freshly-created loopback test database only.
+    // Use an exact simulated HTTPS origin; no request leaves loopback.
+    process.env.ACH_PUBLIC_ORIGIN = 'https://sourcezio.test'
+    await runChild(['node_modules/payload/bin.js','migrate'])
+    pass('initial production database migration succeeds')
+    await runChild(['node_modules/payload/bin.js','migrate'])
+    pass('production migration rerun is idempotent')
+    await runChild(['--import','tsx','scripts/bootstrap.ts'], {ACH_OPERATOR_EMAIL:'operator@example.test',ACH_OPERATOR_PASSWORD:accountPassword})
+    pass('production operator bootstrap succeeds before web startup')
+  }
+  // Development uses schema sync; production uses the checked-in migration.
   const { getPayload } = await import('payload')
   const { default: config } = await import('../src/payload.config')
   payload = await getPayload({ config })
   const p = payload
   pass('Payload initialization and schema creation')
   // Only fixture setup is privileged. Business-path checks below explicitly enable access control.
-  const operator = await p.create({ collection:'users', data:{ email:'operator@example.test', password:accountPassword, role:'operator' }, overrideAccess:true })
+  const operator = production ? (await p.find({collection:'users',where:{email:{equals:'operator@example.test'}},overrideAccess:true})).docs[0] : await p.create({ collection:'users', data:{ email:'operator@example.test', password:accountPassword, role:'operator' }, overrideAccess:true })
   const providerA = await p.create({ collection:'providers', data:{ name:'Example News A', description:'Example publisher', officialUrl:'https://example.com/a', category:'news', status:'approved' }, user:operator, overrideAccess:false })
   const providerB = await p.create({ collection:'providers', data:{ name:'Example Education B', description:'Example provider', officialUrl:'https://example.com/b', category:'education', status:'approved' }, user:operator, overrideAccess:false })
   const a = await p.create({ collection:'users', data:{ email:'a@example.test', password:accountPassword, role:'provider', provider:providerA.id }, user:operator, overrideAccess:false })
@@ -148,12 +169,29 @@ try {
   pass('chunked body limit enforced without content-length')
   const {verifyFeedIngestion}=await import('./feed-tests')
   const feedFixture=await verifyFeedIngestion(p,operator,applicant,b,pass)
-  if (process.argv.includes('--http')) {
+  if (process.argv.includes('--http') || production) {
     await p.update({ collection:'providers', id:providerA.id, data:{ status:'approved' }, user:operator, overrideAccess:false })
     const webPort = Number(process.env.ACH_WEB_PORT || 3013)
     const base = `http://127.0.0.1:${webPort}`
     const logs: string[] = []
-    web = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', String(webPort)], { stdio:['ignore','pipe','pipe'], env:process.env })
+    let mcpBase = base
+    if (production) {
+      // Simulate the intended reverse proxy Host on loopback, using raw HTTP.
+      // Fetch may discard caller-supplied Host, so do not rely on that behavior.
+      proxy = createServer((incoming, outgoing) => {
+        const upstream = request({hostname:'127.0.0.1',port:webPort,path:incoming.url,method:incoming.method,
+          headers:{...incoming.headers,host:'sourcezio.test','x-forwarded-host':'sourcezio.test','x-forwarded-proto':'https'}}, response => {
+          outgoing.writeHead(response.statusCode ?? 502,response.headers)
+          response.pipe(outgoing)
+        })
+        upstream.on('error',()=>{outgoing.statusCode=502;outgoing.end()})
+        incoming.pipe(upstream)
+      })
+      proxy.listen(0,'127.0.0.1')
+      await once(proxy,'listening')
+      mcpBase = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`
+    }
+    web = spawn(process.execPath, ['node_modules/next/dist/bin/next', ...(production ? ['start'] : ['dev','--webpack']), '--hostname', '127.0.0.1', '--port', String(webPort)], { stdio:['ignore','pipe','pipe'], env:process.env })
     web.stdout?.on('data', d => { logs.push(String(d)); if (logs.length > 30) logs.shift() })
     web.stderr?.on('data', d => { logs.push(String(d)); if (logs.length > 30) logs.shift() })
     try {
@@ -212,7 +250,7 @@ try {
       const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
       const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
       async function mcpClient(apiKey?:string) {
-        const transport = new StreamableHTTPClientTransport(new URL(base+'/api/mcp'),{requestInit:{headers:apiKey ? {Authorization:'Bearer '+apiKey} : {}}})
+        const transport = new StreamableHTTPClientTransport(new URL(mcpBase+'/api/mcp'),{requestInit:{headers:apiKey ? {Authorization:'Bearer '+apiKey} : {}}})
         const client = new Client({name:'ach-smoke',version:'1.0.0'})
         try { await client.connect(transport); return client } catch(error) { await client.close(); throw error }
       }
@@ -247,10 +285,10 @@ try {
       pass('authenticated provider RSS admin form renders')
 
 
-      const evilOrigin=await fetch(base+'/api/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+apiKey,Origin:'https://untrusted.example'},body:'{}'})
+      const evilOrigin=await fetch(mcpBase+'/api/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+apiKey,Origin:'https://untrusted.example'},body:'{}'})
       assert.equal(evilOrigin.status,403)
       pass('MCP rejects foreign browser Origin')
-      const oversized=await fetch(base+'/api/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+apiKey},body:JSON.stringify({data:'x'.repeat(33000)})})
+      const oversized=await fetch(mcpBase+'/api/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+apiKey},body:JSON.stringify({data:'x'.repeat(33000)})})
       assert.equal(oversized.status,413)
       pass('MCP rejects oversized request before validation')
       await rejects('MCP without technical key rejected',()=>mcpClient())
@@ -305,7 +343,7 @@ try {
       await rejects('revoked MCP key rejected',()=>mcpClient(apiKey))
 
     } catch (error) {
-      console.error('Next dev log tail:', logs.join('').slice(-6000))
+      console.error('Next server log tail:', logs.join('').slice(-6000))
       throw error
     }
   }
@@ -315,11 +353,15 @@ try {
   if(error instanceof Error) console.error(error.stack?.split('\n').slice(0,7).join('\n'))
   process.exitCode=1
 } finally {
-  if (web && web.exitCode === null) {
+  if (proxy) { proxy.closeAllConnections(); await new Promise<void>(resolve=>proxy?.close(()=>resolve())) }
+  if (web && web.exitCode === null && web.signalCode === null) {
     const closed = once(web, 'exit')
     web.kill('SIGTERM')
     await Promise.race([closed, delay(5000)])
-    if (web.exitCode === null) web.kill('SIGKILL')
+    if (web.exitCode === null && web.signalCode === null) {
+      web.kill('SIGKILL')
+      await closed
+    }
   }
   if (payload) {
     await payload.destroy()

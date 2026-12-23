@@ -1,0 +1,33 @@
+# Independent pilot only: no O4O containers, volume or database.
+# Do not expose the loopback service directly to the public internet.
+name: sourcezio-pilot
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: sourcezio
+      POSTGRES_USER: sourcezio
+      POSTGRES_PASSWORD: ${SOURCEZIO_POSTGRES_PASSWORD:?Set dedicated database password}
+    volumes:
+      - sourcezio_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U sourcezio -d sourcezio"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  app:
+    build: .
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://sourcezio:${SOURCEZIO_POSTGRES_PASSWORD:?Set dedicated database password}@postgres:5432/sourcezio
+      PAYLOAD_SECRET: ${SOURCEZIO_PAYLOAD_SECRET:?Set a dedicated random secret}
+      ACH_PUBLIC_ORIGIN: ${SOURCEZIO_PUBLIC_ORIGIN:?Set the exact HTTPS origin}
+      SOURCEZIO_ENABLE_RSS_FETCH: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3013:3000"
+volumes:
+  sourcezio_data:
