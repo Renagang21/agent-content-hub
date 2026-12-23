@@ -10,6 +10,8 @@ import { registrationEndpoint } from './lib/registration'
 import { discoveryEndpoints } from './lib/discovery-endpoints'
 import { AgentKeys } from './collections/AgentKeys'
 import { agentKeyIssueEndpoint } from './mcp/keys'
+import { FeedSources } from './collections/FeedSources'
+import { feedSyncEndpoint } from './lib/feeds/sync'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -22,7 +24,7 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
   },
-  collections: [Users, Providers, Resources, AgentKeys],
+  collections: [Users, Providers, FeedSources, Resources, AgentKeys],
   secret: process.env.PAYLOAD_SECRET || '',
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
@@ -32,5 +34,5 @@ export default buildConfig({
       connectionString: process.env.DATABASE_URL || '',
     },
   }),
-  endpoints: [registrationEndpoint, ...discoveryEndpoints, agentKeyIssueEndpoint],
+  endpoints: [registrationEndpoint, ...discoveryEndpoints, agentKeyIssueEndpoint, feedSyncEndpoint],
 })

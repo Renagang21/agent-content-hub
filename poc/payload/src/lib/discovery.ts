@@ -32,6 +32,8 @@ export async function searchProviders(payload: Payload, input: unknown = {}) {
 }
 export async function searchResources(payload: Payload, input: unknown = {}) {
   const filters = resourceSearchSchema.parse(input)
+  // Access callback additionally gates imported articles on private feed consent/status.
+  // Do not place private relationship fields in caller-queryable filters.
   const and: Where[] = [{ status: { equals:'published' } }, { 'provider.status': { equals:'approved' } }]
   if (filters.q) and.push({ or: [{ title: { like: filters.q } }, { description: { like: filters.q } }] })
   if (filters.providerId) and.push({ provider:{ equals:filters.providerId } })
@@ -41,7 +43,8 @@ export async function searchResources(payload: Payload, input: unknown = {}) {
   const result = await payload.find({ collection:'resources', where:{ and }, depth:1,
     overrideAccess:false, page:filters.page, limit:filters.limit, sort:'id' })
   return { items: result.docs.flatMap(r => typeof r.provider === 'object' && r.provider?.status === 'approved' ? [{
-    id:r.id, title:r.title, description:r.description, type:r.type, language:r.language,
+    id:r.id, title:r.title, description:r.description ?? null, type:r.type, language:r.language,
+    sourcePublishedAt:r.sourcePublishedAt ?? null, sourceAuthor:r.sourceAuthor ?? null, sourceCategory:r.sourceCategory ?? null,
     accessCondition:r.accessCondition, sourceUrl:r.sourceUrl,
     provider:{ id:r.provider.id, name:r.provider.name, officialUrl:r.provider.officialUrl },
   }] : []), page:result.page,total:result.totalDocs,totalPages:result.totalPages }
@@ -57,7 +60,8 @@ export async function getPublicResource(payload: Payload, input: unknown) {
   const r = await payload.find({ collection:'resources', where:{and:[{id:{equals:id}},{status:{equals:'published'}},{'provider.status':{equals:'approved'}}]},depth:1,limit:1,overrideAccess:false })
   const item = r.docs[0]
   if (!item || typeof item.provider !== 'object' || item.provider.status !== 'approved') return null
-  return { id:item.id, title:item.title, description:item.description, type:item.type, language:item.language,
+  return { id:item.id, title:item.title, description:item.description ?? null, type:item.type, language:item.language,
+    sourcePublishedAt:item.sourcePublishedAt ?? null, sourceAuthor:item.sourceAuthor ?? null, sourceCategory:item.sourceCategory ?? null,
     accessCondition:item.accessCondition, sourceUrl:item.sourceUrl,
     provider:{id:item.provider.id,name:item.provider.name,officialUrl:item.provider.officialUrl} }
 }

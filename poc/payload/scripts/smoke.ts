@@ -40,6 +40,7 @@ try {
   process.env.DATABASE_URL = `postgres://ach:${password}@127.0.0.1:${port}/ach_poc`
   process.env.PAYLOAD_SECRET = randomBytes(32).toString('hex')
   process.env.NEXT_TELEMETRY_DISABLED = '1'
+  process.env.SOURCEZIO_ENABLE_RSS_FETCH = 'false'
   // Use the command-line NODE_ENV=development for POC schema sync.
   const { getPayload } = await import('payload')
   const { default: config } = await import('../src/payload.config')
@@ -145,6 +146,8 @@ try {
   const stream=new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode('x'.repeat(17000)));controller.close()}})
   await assert.rejects(()=>readBoundedJson({headers:new Headers({'Content-Type':'application/json'}),body:stream},16000),{status:413})
   pass('chunked body limit enforced without content-length')
+  const {verifyFeedIngestion}=await import('./feed-tests')
+  const feedFixture=await verifyFeedIngestion(p,operator,applicant,b,pass)
   if (process.argv.includes('--http')) {
     await p.update({ collection:'providers', id:providerA.id, data:{ status:'approved' }, user:operator, overrideAccess:false })
     const webPort = Number(process.env.ACH_WEB_PORT || 3013)
@@ -223,6 +226,27 @@ try {
       const issuedKey=await issued.json()
       assert.ok(await validAgentKey(p,'Bearer '+issuedKey.token))
       pass('operator-only key issuance through actual authenticated HTTP')
+      const triggerFeed=async(token?:string)=>fetch(base+'/api/feed-sync',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'JWT '+token}:{})},body:JSON.stringify({id:feedFixture.feedId})})
+      assert.equal((await triggerFeed()).status,403)
+      assert.equal((await triggerFeed(providerToken)).status,403)
+      assert.equal((await triggerFeed(operatorToken)).status,503)
+      pass('RSS sync endpoint only accepts operator and is disabled without explicit network opt-in')
+      const feedRead=await fetch(base+'/api/feed-sources')
+      assert.ok([401,403,404].includes(feedRead.status),'Anonymous feed listing should be denied')
+      pass('feed settings are not exposed through public REST')
+      const feedRequest=await fetch(base+'/api/feed-sources',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'JWT '+providerToken},body:JSON.stringify({feedUrl:'https://feeds.example.com/http-fixture',consent:true,status:'approved',publishAutomatically:true,allowShortDescription:false,defaultAccessCondition:'unknown',language:'ko'})})
+      assert.equal(feedRequest.status,201)
+      const httpFeed=(await feedRequest.json()).doc
+      assert.equal(httpFeed.status,'pending')
+      assert.equal(httpFeed.articleOrigin,'https://example.com')
+      assert.equal(typeof httpFeed.provider==='object'?httpFeed.provider.id:httpFeed.provider,providerA.id)
+      pass('provider registers RSS feed over authenticated HTTP without second metadata form or operator status')
+      const feedAdmin=await fetch(base+'/admin/collections/feed-sources/create',{headers:{Cookie:'payload-token='+providerToken},redirect:'manual',signal:AbortSignal.timeout(45000)})
+      assert.equal(feedAdmin.status,200)
+      assert.match(await feedAdmin.text(),/RSS 주소|기사 자동 연동/)
+      pass('authenticated provider RSS admin form renders')
+
+
       const evilOrigin=await fetch(base+'/api/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+apiKey,Origin:'https://untrusted.example'},body:'{}'})
       assert.equal(evilOrigin.status,403)
       pass('MCP rejects foreign browser Origin')
@@ -252,6 +276,27 @@ try {
         assert.equal(await call('get_resource',{id:privateA.id}),null)
         assert.equal(await call('get_resource',{id:privateB.id}),null)
         pass('technical key cannot retrieve drafts')
+        await p.update({collection:'feed-sources',id:feedFixture.feedId,data:{status:'approved'},user:operator,overrideAccess:false})
+        try {
+          const item=await call('get_resource',{id:feedFixture.publishedId})
+          assert.ok(item)
+          assert.equal(item.description,null)
+          assert.ok(!('sourceFeed' in item))
+          assert.equal((await call('search_resources',{q:'RSS 긴 본문 기사'})).items[0].id,feedFixture.publishedId)
+          assert.equal(await call('get_resource',{id:feedFixture.draftId}),null)
+          assert.equal(await call('get_resource',{id:feedFixture.withdrawnId}),null)
+          const publicRss=await fetch(base+'/api/discovery/resource?id='+feedFixture.publishedId)
+          assert.equal(publicRss.status,200)
+          assert.equal((await publicRss.json()).description,null)
+          pass('unchanged four MCP tools and REST serve approved RSS metadata but not drafts or withdrawn articles')
+          await p.update({collection:'feed-sources',id:feedFixture.feedId,data:{consent:false},overrideAccess:true})
+          assert.equal(await call('get_resource',{id:feedFixture.publishedId}),null)
+          assert.equal((await fetch(base+'/api/discovery/resource?id='+feedFixture.publishedId)).status,404)
+          pass('revoked RSS feed disappears immediately from HTTP discovery and MCP')
+        } finally {
+          await p.update({collection:'feed-sources',id:feedFixture.feedId,data:{status:'disabled'},user:operator,overrideAccess:false})
+        }
+
       } finally { await client.close() }
       const keyAttack = await fetch(base+'/api/users/'+operator.id,{headers:{Authorization:'Bearer '+apiKey}})
       assert.ok([401,403,404].includes(keyAttack.status), 'MCP key accessed private user: '+keyAttack.status)
