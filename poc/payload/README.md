@@ -58,28 +58,33 @@ test ports, set ACH_POC_PORT and ACH_WEB_PORT.
   - `GET /api/discovery/provider?id=...`
   - `GET /api/discovery/resources?q=...&providerId=...&type=article&language=ko&accessCondition=free`
   - `GET /api/discovery/resource?id=...`
-- Official Payload MCP plugin at `POST /api/mcp`, using Streamable HTTP and a
-  technical Bearer key provisioned/revoked only by the operator. Keys are not
-  external AI user accounts. In Admin, create a key record bound to the operator,
-  then use Payload's API-key controls to set a securely generated random secret.
-  The smoke test generates an explicit random secret using the Local API.
-  Four custom tools: search_providers, get_provider, search_resources, get_resource.
-  No generic collection CRUD or experimental capabilities. All tools call the same
-  anonymous public-only discovery service, even when the key belongs to an operator.
+- Stage 3 replaces the official Payload MCP plugin with the official MCP TypeScript SDK
+  1.32.3 and Zod 4.6.7 because the plugin pins vulnerable Zod v3.
+  `POST /api/mcp` uses stateless Streamable HTTP with JSON responses. Only four
+  read-only tools: search_providers, get_provider, search_resources, get_resource.
+  No generic collection CRUD. All tools call the public-only discovery queries.
+- Technical keys are non-user records in Agent Keys. Issue using authenticated
+  operator `POST /api/agent-key-issue` with JSON `{"label":"integration","days":90}`
+  and an operator's Payload login token. Store the returned token securely; it is
+  returned once, not stored in plaintext. The record holds only a keyed digest;
+  keys expire and may be revoked by disabling them in Payload Admin. Providers
+  cannot issue keys; even an operator-issued key is not an operator login.
+- Registration (16 KiB) and MCP (32 KiB) limit actual input bytes before parsing.
+  MCP rejects cross-origin requests. A public deployment must explicitly configure
+  its exact HTTPS origin using ACH_PUBLIC_ORIGIN, configure matching reverse-proxy
+  Host, and use TLS. Loopback-only development works without it.
 - Telemetry is disabled for Payload and Next.js in the isolated smoke test.
 - Resource metadata links to the original source and describes access conditions;
   the service does not fetch original content or grant a content license.
 
 ## Verification and limitations
 
-See [Stage 2 validation](docs/VALIDATION-STAGE2-2026-12-23.md). This is still a
+See [Stage 2 validation](docs/VALIDATION-STAGE2-2026-12-23.md) and [Stage 3 validation](docs/VALIDATION-STAGE3-2026-12-23.md). This is still a
 local proof of concept; do not expose or deploy it publicly. Provider scoping uses
 Payload Access callbacks instead of adding a second tenancy model. Self-registration
 does not yet verify email, prove website ownership, rate-limit requests or invite
-staff. The admin interface is stock Payload; key creation/revocation was verified
-through the Local API, not by clicking admin controls. Public web search shows the
+staff. The admin interface is stock Payload; key issuance via the authenticated HTTP endpoint and revocation via Local API were tested. The admin key workflow is not yet verified visually. Public web search shows the
 first 20 results per type; JSON/MCP support bounded pagination. The test uses
 fictitious data and an isolated native PostgreSQL cluster; Windows Docker Desktop,
 the production build and migrations, and external AI-platform connection are not
-verified. Security review and resolution of the plugin's vulnerable Zod dependency
-are deployment blockers. No O4O data or containers are used. Never commit .env or keys.
+verified. The plugin-related high advisories were resolved by removal and SDK migration. Existing moderate esbuild/drizzle-kit advisories, remaining security review and production deployment checks are still pending. No O4O data or containers are used. Never commit .env or keys.

@@ -1,5 +1,6 @@
 import type { Endpoint, Payload } from 'payload'
 import { z } from 'zod'
+import { readBoundedJson, RequestInputError } from './http-input'
 
 export const registrationSchema = z.object({
   name: z.string().trim().min(2).max(150),
@@ -33,14 +34,11 @@ export async function registerProvider(payload: Payload, input: unknown) {
 export const registrationEndpoint: Endpoint = {
   path:'/provider-registration', method:'post',
   handler: async req => {
-    if (!req.headers.get('content-type')?.startsWith('application/json')) return Response.json({ error:'JSON required' },{status:415})
-    if (Number(req.headers.get('content-length')) > 16000) return Response.json({error:'Request too large'},{status:413})
     let parsed: unknown
-    try {
-      const body = await req.text?.()
-      if (!body || body.length > 16000) return Response.json({error:'Invalid request size'},{status:400})
-      parsed = JSON.parse(body)
-    } catch { return Response.json({error:'Invalid JSON'},{status:400}) }
+    try { parsed = await readBoundedJson(req,16000) }
+    catch(error) {
+      return error instanceof RequestInputError ? Response.json({error:error.message},{status:error.status}) : Response.json({error:'Invalid JSON'},{status:400})
+    }
     const result = registrationSchema.safeParse(parsed)
     if (!result.success) return Response.json({error:'Check application fields and password requirements'},{status:400})
     try {
