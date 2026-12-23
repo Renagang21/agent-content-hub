@@ -1,6 +1,6 @@
-# Agent Content Hub — Payload installation POC
+# SourceZio — independent Payload POC
 
-Private technical proof of concept for content-provider and resource discovery.
+Technical proof of concept for SourceZio (sourcezio.com), a content-provider and resource discovery service separate from O4O.
 It is not production software. The scaffold was generated with the official Payload
 3.97.0 blank template, with PostgreSQL chosen as the database.
 
@@ -75,7 +75,54 @@ test ports, set ACH_POC_PORT and ACH_WEB_PORT.
   Host, and use TLS. Loopback-only development works without it.
 - Telemetry is disabled for Payload and Next.js in the isolated smoke test.
 - Resource metadata links to the original source and describes access conditions;
-  the service does not fetch original content or grant a content license.
+  the service does not fetch original article bodies or grant a content license.
+
+## Stage 4 — publisher-authorized RSS metadata ingestion
+
+This stage adds a private **기사 자동 연동** (RSS feed) collection to the existing
+Payload admin, while keeping the Stage 3 MCP route, four read-only tools, SDK,
+and technical-key format unchanged. SourceZio branding is applied to the public
+web interface; the Stage 3 MCP technical identity is intentionally unchanged.
+
+1. An approved publisher signs in at /admin and requests an RSS feed. Enter the
+   direct public HTTPS RSS URL, consent to provide metadata, choose the default
+   access condition (unknown by default), optionally opt in to short descriptions,
+   and choose draft or auto-publication of new items. No per-article manual entry.
+2. The operator verifies publisher authority and the specific feed and approves
+   the request. Feed URL, publisher origin and import settings cannot then be
+   edited in place. If settings need changing, revoke/disable and request a new
+   configuration. No feed has permission to authorize another publisher.
+3. Network fetches are **off by default**. Only after written authorization and
+   review, enable `SOURCEZIO_ENABLE_RSS_FETCH=true` in the isolated test environment.
+   An operator can invoke `POST /api/feed-sync` with its normal Payload login JWT
+   and JSON `{"id":123}` (replace with the approved feed ID).
+4. A local POC administrator may instead run `npm run sync:feeds -- --id 123` or
+   `npm run sync:feeds -- --all` (maximum 100 eligible feeds per run, sequential).
+   These commands use the existing local PostgreSQL database and opt-in flag.
+   A real scheduler, alerting, and production worker are **not configured**.
+5. Repeated imports skip duplicate URLs, existing manual records, other feeds'
+   items and withdrawn records. Existing imported titles/metadata can update;
+   manually chosen resource status and access condition are preserved. Missing
+   from the limited RSS window does not mean deletion. Withdraw instead of deleting
+   imported records. A disabled feed or revoked consent hides its linked metadata
+   from public REST/web/MCP; active publishers may restore consent deliberately.
+6. Only title and original link are required; optional date, author, category and
+   authorized short plain summaries (maximum 280 characters) are supported. No
+   article body storage, AI-generated summaries, external article scraping, paid
+   content retrieval or content-licensing claim.
+
+For the POC, only RSS 2.0, UTF-8, direct HTTPS port 443 and article URLs on the exact
+publisher HTTPS origin are accepted. Atom, HTTP-only legacy feeds, redirects,
+alternate article hostnames, compressed responses and production job scheduling
+require a subsequent compatibility/security review. Fetching is bounded, rejects
+non-public DNS results, pins the resolved address for TLS, and parses XML without
+DTD/entities. No actual publisher endpoint was collected for this test.
+
+See [Stage 4 development and validation](docs/VALIDATION-STAGE4-2026-12-23.md)
+and [independent agent review preparation](docs/SOURCEZIO-AGENT-REVIEW-PREP.md).
+SourceZio repository visibility and source merge do not constitute production
+readiness. Existing O4O repositories and databases
+are out of scope. No billing, licensing, revenue sharing or new MCP commands.
 
 ## Verification and limitations
 
@@ -86,5 +133,5 @@ does not yet verify email, prove website ownership, rate-limit requests or invit
 staff. The admin interface is stock Payload; key issuance via the authenticated HTTP endpoint and revocation via Local API were tested. The admin key workflow is not yet verified visually. Public web search shows the
 first 20 results per type; JSON/MCP support bounded pagination. The test uses
 fictitious data and an isolated native PostgreSQL cluster; Windows Docker Desktop,
-the production build and migrations, and external AI-platform connection are not
-verified. The plugin-related high advisories were resolved by removal and SDK migration. Existing moderate esbuild/drizzle-kit advisories, remaining security review and production deployment checks are still pending. No O4O data or containers are used. Never commit .env or keys.
+production database migrations, live deployment and external AI-platform
+connection are not verified. The isolated production build compiled successfully. The plugin-related high advisories were resolved by removal and SDK migration. Existing moderate esbuild/drizzle-kit advisories, remaining security review and production deployment checks are still pending. No O4O data or containers are used. Never commit .env or keys.

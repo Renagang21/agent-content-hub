@@ -69,6 +69,7 @@ export interface Config {
   collections: {
     users: User;
     providers: Provider;
+    'feed-sources': FeedSource;
     resources: Resource;
     'agent-keys': AgentKey;
     'payload-kv': PayloadKv;
@@ -80,6 +81,7 @@ export interface Config {
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
     providers: ProvidersSelect<false> | ProvidersSelect<true>;
+    'feed-sources': FeedSourcesSelect<false> | FeedSourcesSelect<true>;
     resources: ResourcesSelect<false> | ResourcesSelect<true>;
     'agent-keys': AgentKeysSelect<false> | AgentKeysSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
@@ -164,6 +166,42 @@ export interface Provider {
   createdAt: string;
 }
 /**
+ * 신문사가 제공에 동의한 RSS 2.0 주소를 등록합니다. 운영자 승인 후 수집하며 동의를 해제하면 연동 기사 정보가 비공개됩니다.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "feed-sources".
+ */
+export interface FeedSource {
+  id: number;
+  provider: number | Provider;
+  /**
+   * 운영자가 실제 주소 및 신문사 제공 권한을 확인한 뒤 승인합니다. 인증정보 포함 금지.
+   */
+  feedUrl: string;
+  /**
+   * 등록된 공식 홈페이지에서 자동 지정됩니다. 이 출처의 기사 주소만 등록합니다.
+   */
+  articleOrigin?: string | null;
+  /**
+   * RSS를 조회하고 허용된 기사 정보를 제공하는 데 동의합니다. 동의를 해제하면 연동을 중단하고 기사를 숨깁니다.
+   */
+  consent: boolean;
+  /**
+   * 선택하고 승인된 경우 신규 기사가 자동 공개됩니다. 미선택 시 초안으로 등록됩니다.
+   */
+  publishAutomatically?: boolean | null;
+  /**
+   * RSS에 원문이 아닌 별도 요약문을 제공할 권한이 있을 때만 선택합니다.
+   */
+  allowShortDescription?: boolean | null;
+  defaultAccessCondition: 'free' | 'paid' | 'members' | 'inquiry' | 'unknown';
+  language: 'ko' | 'en' | 'other';
+  status: 'pending' | 'approved' | 'disabled';
+  lastSyncedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "resources".
  */
@@ -171,11 +209,19 @@ export interface Resource {
   id: number;
   provider: number | Provider;
   title: string;
-  description: string;
+  /**
+   * Optional short description; title and original URL suffice.
+   */
+  description?: string | null;
   type: 'article' | 'document' | 'video' | 'image' | 'dataset' | 'api' | 'other';
   language: 'ko' | 'en' | 'other';
   sourceUrl: string;
   accessCondition: 'free' | 'paid' | 'members' | 'inquiry' | 'unknown';
+  sourcePublishedAt?: string | null;
+  sourceAuthor?: string | null;
+  sourceCategory?: string | null;
+  sourceFeed?: (number | null) | FeedSource;
+  feedIdentity?: string | null;
   status: 'draft' | 'published' | 'withdrawn';
   updatedAt: string;
   createdAt: string;
@@ -226,6 +272,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'providers';
         value: number | Provider;
+      } | null)
+    | ({
+        relationTo: 'feed-sources';
+        value: number | FeedSource;
       } | null)
     | ({
         relationTo: 'resources';
@@ -317,6 +367,24 @@ export interface ProvidersSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "feed-sources_select".
+ */
+export interface FeedSourcesSelect<T extends boolean = true> {
+  provider?: T;
+  feedUrl?: T;
+  articleOrigin?: T;
+  consent?: T;
+  publishAutomatically?: T;
+  allowShortDescription?: T;
+  defaultAccessCondition?: T;
+  language?: T;
+  status?: T;
+  lastSyncedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "resources_select".
  */
 export interface ResourcesSelect<T extends boolean = true> {
@@ -327,6 +395,11 @@ export interface ResourcesSelect<T extends boolean = true> {
   language?: T;
   sourceUrl?: T;
   accessCondition?: T;
+  sourcePublishedAt?: T;
+  sourceAuthor?: T;
+  sourceCategory?: T;
+  sourceFeed?: T;
+  feedIdentity?: T;
   status?: T;
   updatedAt?: T;
   createdAt?: T;
