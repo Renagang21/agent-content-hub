@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { isOperator } from '../../collections/access'
 import { readBoundedJson, RequestInputError } from '../http-input'
 import { fetchRssXml } from './fetch'
-import { parseRss } from './parse'
+import { parseRss, type FeedArticle } from './parse'
 import { articleOrigin } from './urls'
 
 class InactiveFeedError extends Error {}
@@ -23,6 +23,14 @@ async function approvedFeed(payload:Payload,id:number,req?:TxReq) {
     throw new InactiveFeedError('RSS feed requires approved provider, verified origin and active consent')
   }
   return {feed,provider:feed.provider,origin:feed.articleOrigin}
+}
+
+// Discovery lists the highest ID first, so insert the oldest article first. Feeds are
+// conventionally newest-first; dates are used only when every item supplies one.
+function oldestFirst(items:FeedArticle[]): FeedArticle[] {
+  const ordered = [...items].reverse()
+  if (!ordered.every(item => item.sourcePublishedAt)) return ordered
+  return ordered.sort((a,b) => Date.parse(a.sourcePublishedAt!) - Date.parse(b.sourcePublishedAt!))
 }
 
 export type FeedSyncResult = {created:number;updated:number;unchanged:number;skipped:number}
@@ -44,10 +52,13 @@ export async function syncFeed(payload:Payload,id:number,readXml:(url:string)=>P
     const {feed,provider} = await approvedFeed(payload,id,req)
     if (feed.feedUrl !== initial.feed.feedUrl || feed.articleOrigin !== initial.feed.articleOrigin) throw new InactiveFeedError('RSS configuration changed')
     const result:FeedSyncResult = {created:0,updated:0,unchanged:0,skipped:parsed.skipped}
-    const seen = new Set<string>()
+    // Deduplicate in feed order (first entry wins) before reordering for insertion.
+    const unique = new Map<string,FeedArticle>()
     for (const item of parsed.items) {
-      if (seen.has(item.sourceUrl)) { result.skipped++; continue }
-      seen.add(item.sourceUrl)
+      if (unique.has(item.sourceUrl)) result.skipped++
+      else unique.set(item.sourceUrl,item)
+    }
+    for (const item of oldestFirst([...unique.values()])) {
       const identity = createHash('sha256').update(String(provider.id)+'\0'+item.sourceUrl).digest('hex')
       // Match existing manual content without modifying it. The unique imported
       // identity also prevents duplicate imports in concurrent worker processes.

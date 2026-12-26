@@ -58,6 +58,8 @@ test ports, set ACH_POC_PORT and ACH_WEB_PORT.
   - `GET /api/discovery/provider?id=...`
   - `GET /api/discovery/resources?q=...&providerId=...&type=article&language=ko&accessCondition=free`
   - `GET /api/discovery/resource?id=...`
+  - Resources are listed newest registration first. RSS batches are stored oldest
+    article first so that the latest article leads the results.
 - Stage 3 replaces the official Payload MCP plugin with the official MCP TypeScript SDK
   1.32.3 and Zod 4.6.7 because the plugin pins vulnerable Zod v3.
   `POST /api/mcp` uses stateless Streamable HTTP with JSON responses. Only four

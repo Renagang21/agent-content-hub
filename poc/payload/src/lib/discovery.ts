@@ -40,8 +40,9 @@ export async function searchResources(payload: Payload, input: unknown = {}) {
   if (filters.type) and.push({ type:{ equals:filters.type } })
   if (filters.language) and.push({ language:{ equals:filters.language } })
   if (filters.accessCondition) and.push({ accessCondition:{ equals:filters.accessCondition } })
+  // Newest registration first; RSS sync inserts each batch oldest-first to match.
   const result = await payload.find({ collection:'resources', where:{ and }, depth:1,
-    overrideAccess:false, page:filters.page, limit:filters.limit, sort:'id' })
+    overrideAccess:false, page:filters.page, limit:filters.limit, sort:'-id' })
   return { items: result.docs.flatMap(r => typeof r.provider === 'object' && r.provider?.status === 'approved' ? [{
     id:r.id, title:r.title, description:r.description ?? null, type:r.type, language:r.language,
     sourcePublishedAt:r.sourcePublishedAt ?? null, sourceAuthor:r.sourceAuthor ?? null, sourceCategory:r.sourceCategory ?? null,
